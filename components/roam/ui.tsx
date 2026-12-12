@@ -56,7 +56,7 @@ export function EntryList({entries,trip,select}:{entries:Entry[];trip:Trip;selec
   </button>)}</div>;
 }
 export function ErrorBox({message}:{message:string}){return message?<p className="form-error" role="alert">{message}</p>:null}
-export function dateRange(trip:Trip){
+export function dateRange(trip:Pick<Trip, "start" | "end">){
   const d=(v:string)=>v.replaceAll("-",".");
   if(trip.start&&trip.end)return d(trip.start)+" – "+(trip.start.slice(0,4)===trip.end.slice(0,4)?d(trip.end).slice(5):d(trip.end));
   if(trip.start)return d(trip.start)+" 出發";

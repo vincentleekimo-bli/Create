@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Check, Landmark, Plus, UserRound, X } from "lucide-react";
+import { Check, Landmark, Plus, Trash2, UserRound, X } from "lucide-react";
 import { CATEGORIES,FUND,convert,equalShares,inputMoney,money,today } from "@/lib/ledger";
 import type { Entry,EntryInput,Trip,TripInput } from "@/lib/ledger";
 import { Avatar, CurrencyOptions, ErrorBox } from "./ui";
@@ -51,12 +51,13 @@ function AmountFields({value, kind}: {
   </>;
 }
 
-export function TripForm({trip,submit,busy,error,close}:Shared & {trip?:Trip;submit:(s:TripInput)=>void}){
+export function TripForm({trip,submit,busy,error,close,remove}:Shared & {trip?:Trip;submit:(s:TripInput)=>void;remove?:()=>void}){
  const [title,setTitle]=useState(trip?.title??"");
  const [members,setMembers]=useState(()=>trip?.members.map(m=>({...m}))??[{id:crypto.randomUUID(),name:"我"},{id:crypto.randomUUID(),name:""}]);
  const [keeper,setKeeper]=useState(trip?.keeper??members[0].id);
  const [currency,setCurrency]=useState(trip?.currency??"TWD"),[target,setTarget]=useState(trip?inputMoney(trip.target,trip.currency):"");
  const [start,setStart]=useState(trip?.start??""),[end,setEnd]=useState(trip?.end??"");
+ const recorded = new Set(trip?.entries.flatMap(e=>[e.from,e.to,...(e.shares??[]).map(s=>s.id)]));
  return <form onSubmit={e=>{e.preventDefault();submit({title,members:members.filter(m=>m.name.trim()),keeper,currency,target,start,end})}} className="form-body">
   <label>旅程名稱<input required autoFocus maxLength={60} value={title} onChange={e=>setTitle(e.target.value)} placeholder="例如：德國家庭自駕"/></label>
   <div className="form-grid"><label>出發日期<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>結束日期<input type="date" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></label></div>
@@ -65,10 +66,15 @@ export function TripForm({trip,submit,busy,error,close}:Shared & {trip?:Trip;sub
   {!!trip?.entries.length && <small>旅程已有紀錄，結算幣別已固定。每筆收款與支出仍可自選幣別。</small>}
   <fieldset><legend>旅程團員</legend><div className="roster-edit">{members.map((m,i)=><div key={m.id}><Avatar name={m.name||String(i+1)} index={i}/>
    <input aria-label={"團員 "+(i+1)+" 姓名"} value={m.name} maxLength={28} placeholder="團員姓名或暱稱" onChange={e=>setMembers(members.map(v=>v.id===m.id?{...v,name:e.target.value}:v))}/>
-   <button type="button" className="icon-button" disabled={m.id===keeper||members.length===1} aria-label={"移除團員 "+(i+1)} onClick={()=>setMembers(members.filter(v=>v.id!==m.id))}><X size={16}/></button>
-  </div>)}</div><button type="button" className="text-button" disabled={members.length>=60} onClick={()=>setMembers([...members,{id:crypto.randomUUID(),name:""}])}><Plus size={16}/>新增團員</button></fieldset>
+   <button type="button" className="icon-button" disabled={m.id===keeper||members.length===1||recorded.has(m.id)} aria-label={"移除團員 "+(i+1)} onClick={()=>setMembers(members.filter(v=>v.id!==m.id))}><X size={16}/></button>
+  </div>)}</div><button type="button" className="text-button" disabled={members.length>=60} onClick={()=>setMembers([...members,{id:crypto.randomUUID(),name:""}])}><Plus size={16}/>新增團員</button>
+  {!!trip?.entries.length && <small className="roster-note">已有帳務紀錄的團員可以改名，須保留在旅程中。</small>}</fieldset>
   <label>公款保管人<select value={keeper} onChange={e=>setKeeper(e.target.value)}>{members.filter(m=>m.name.trim()).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-  <ErrorBox message={error}/><div className="modal-actions"><button type="button" className="btn secondary" onClick={close}>取消</button><button className="btn primary" disabled={busy}>{busy?"儲存中…":trip?"儲存設定":"建立旅程"}</button></div>
+  <ErrorBox message={error}/><div className="modal-actions trip-form-actions">
+   {remove&&<button type="button" className="text-button remove-trip" disabled={busy} onClick={remove}><Trash2 size={16}/>刪除旅程</button>}
+   <button type="button" className="btn secondary" disabled={busy} onClick={close}>取消</button>
+   <button className="btn primary" disabled={busy}>{busy?"儲存中…":trip?"儲存變更":"建立旅程"}</button>
+  </div>
  </form>;
 }
 

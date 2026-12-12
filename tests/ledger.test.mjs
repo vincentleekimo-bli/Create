@@ -168,3 +168,78 @@ test("長圖將分段像素合併成單張 PNG，檢查尺寸、校驗碼、每�
   await assert.rejects(longPng(2,4,pixels()), /內容不完整/);
   await assert.rejects(longPng(3,3,pixels()), /列寬/);
 });
+
+test("編輯旅程保留舊帳、團員代號與分攤，已有帳務不能換結算幣或移除當事人", () => {
+  let trip = add(createTrip(settings), deposit("cash","a","6000"));
+  trip = add(trip, expense("hotel",FUND,"4000",["a","b"]));
+  const edited = applyAction(trip,{type:"settings",settings:{
+    ...settings,title:"修改後的旅程",start:"2027-05-01",end:"2027-05-20",keeper:"b",target:"7500",
+    members:[members[0],{id:"b",name:"阿白"},{id:"new",name:"新團員"}],
+  }});
+  assert.equal(edited.title,"修改後的旅程");
+  assert.equal(edited.target,7500);
+  assert.equal(edited.keeper,"b");
+  assert.equal(edited.end,"2027-05-20");
+  assert.deepEqual(edited.entries,trip.entries);
+  assert.equal(summarize(edited).cash,2000);
+  assert.equal(summarize(edited).people[1].owed,2000);
+  assert.throws(()=>applyAction(trip,{type:"settings",settings:{...settings,currency:"EUR"}}),/結算幣別/);
+  assert.throws(()=>applyAction(trip,{type:"settings",settings:{...settings,members:[members[0]]}}),/團員/);
+});
+
+test("從旅程清單刪除指定旅程時核對建立者及版本，連同共編權限刪除，保留其他旅程", async () => {
+  const {DatabaseSync} = await import("node:sqlite");
+  const {readFileSync} = await import("node:fs");
+  const {deleteTrip,listTrips} = await import("../lib/trip-store.ts");
+  const sql = new DatabaseSync(":memory:");
+  try {
+    sql.exec("PRAGMA foreign_keys = ON");
+    sql.exec(readFileSync(new URL("../drizzle/0000_damp_giant_girl.sql",import.meta.url),"utf8"));
+    // Exercise the production SQL against a disposable, foreign-key-enforced database.
+    const db = {
+      prepare(text) {
+        const stmt = sql.prepare(text);
+        return {bind:(...args)=>({
+          all:()=>({results:stmt.all(...args)}),
+          run:()=>({meta:stmt.run(...args)}),
+        })};
+      },
+      batch(statements) {
+        sql.exec("BEGIN");
+        try {
+          const result=statements.map(s=>s.run());
+          sql.exec("COMMIT");
+          return result;
+        } catch(e) {
+          sql.exec("ROLLBACK");
+          throw e;
+        }
+      },
+    };
+    const original = add(createTrip({...settings,start:"2027-01-11"}),deposit("one","a","100"));
+    const insert = sql.prepare("INSERT INTO travel_books VALUES (?,?,3,?,'op',?)");
+    for (const id of ["current","old","private"]) {
+      insert.run(id,id==="private"?"other":"owner",JSON.stringify(original),"invite-"+id);
+    }
+    sql.exec("INSERT INTO travel_editors VALUES ('old','editor'),('current','editor'),('old','another')");
+    const visible = await listTrips(db,"owner");
+    assert.deepEqual(visible.map(v=>v.id),["old","current"]);
+    assert.deepEqual(visible[0],{id:"old",title:settings.title,owner:true,version:3,start:"2027-01-11",end:"",count:1});
+    assert.equal((await listTrips(db,"editor"))[0].owner,false);
+    assert.equal((await listTrips(db,"visitor")).length,0);
+    assert.equal(await deleteTrip(db,"old","editor",3),false);
+    assert.equal(await deleteTrip(db,"old","owner",2),false);
+    assert.equal((await listTrips(db,"another")).length,1);
+    assert.equal(await deleteTrip(db,"old","owner",3),true);
+    assert.equal(await deleteTrip(db,"old","owner",3),false);
+    assert.deepEqual((await listTrips(db,"editor")).map(v=>v.id),["current"]);
+    assert.equal((await listTrips(db,"another")).length,0);
+    assert.equal(sql.prepare("SELECT id FROM travel_books WHERE invite_hash='invite-old'").get(),undefined);
+    assert.equal(sql.prepare("SELECT body FROM travel_books WHERE id='current'").get().body,JSON.stringify(original));
+    assert.equal(await deleteTrip(db,"current","owner",3),true);
+    assert.deepEqual(await listTrips(db,"owner"),[]);
+    assert.equal((await listTrips(db,"other")).length,1);
+  } finally {
+    sql.close();
+  }
+});

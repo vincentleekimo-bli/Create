@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { applyAction, createTrip, LedgerError } from "@/lib/ledger";
 import type { Book, Trip } from "@/lib/ledger";
+import { deleteTrip, listTrips } from "@/lib/trip-store";
 
 export const dynamic="force-dynamic";
 type Stored = {id:string;owner:string;version:number;body:string;last_op:string};
@@ -33,10 +34,11 @@ export async function GET(request:Request){
       const row=await authorized(db,id,actor.userId);
       return row?json({book:presented(row,actor.userId)}):error("你尚未加入這個帳本。",404);
     }
-    const list=await db.prepare("SELECT b.id,json_extract(b.body,'$.title') as title FROM travel_books b WHERE b.owner=? OR EXISTS(SELECT 1 FROM travel_editors e WHERE e.book_id=b.id AND e.user_id=?) ORDER BY b.rowid DESC").bind(actor.userId,actor.userId).all<{id:string;title:string}>();
-    const selected=list.results.find(b=>b.id===searchParams.get("selected"))??list.results[0];
+    const books = await listTrips(db, actor.userId);
+    if (searchParams.get("list") === "1") return json({books});
+    const selected=books.find(b=>b.id===searchParams.get("selected"))??books[0];
     const row=selected?await authorized(db,selected.id,actor.userId):null;
-    return json({books:list.results,book:row?presented(row,actor.userId):null});
+    return json({books,book:row?presented(row,actor.userId):null});
   }catch(e){return handleFailure(e)}
 }
 export async function POST(request:Request){
@@ -69,6 +71,14 @@ export async function POST(request:Request){
     }
     const row=await authorized(db,p.id,user);
     if(!row)return error("找不到可存取的旅程。",404);
+    if (p.type === "delete") {
+      if (row.owner !== user) return error("只有旅程建立者能刪除旅程。",403);
+      if (!Number.isSafeInteger(p.version) || p.version < 1) return error("缺少有效的旅程版本。",400);
+      if (p.version !== row.version || !await deleteTrip(db,p.id,user,p.version)) {
+        return error("旅程已有更新，尚未刪除。請核對最新內容後再試。",409);
+      }
+      return json({deleted:p.id});
+    }
     if(p.type==="invite"||p.type==="close-sharing"){
       if(row.owner!==user)return error("只有旅程建立者能管理共編。",403);
       if(p.type==="close-sharing"){

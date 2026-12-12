@@ -31,6 +31,10 @@ export type Trip = {
   start:string; end:string; entries:Entry[];
 };
 export type Book = {id:string; version:number; owner:boolean; trip:Trip};
+export type TripItem = Pick<Book, "id" | "owner" | "version"> & Pick<Trip, "title" | "start" | "end"> & {count:number};
+export function tripItem({id, owner, version, trip}: Book): TripItem {
+  return {id, owner, version, title: trip.title, start: trip.start, end: trip.end, count: trip.entries.length};
+}
 export type TripInput = {title:string;currency:string;keeper:string;members:Member[];target:string;start:string;end:string};
 export type EntryInput = {id:string; kind:Entry["kind"]; title:string; amount:string; currency:string;rate:string;
   date:string;from:string;to?:string;category?:string;people?:string[];mode?:"equal"|"custom";custom?:Record<string,string>;note?:string};
