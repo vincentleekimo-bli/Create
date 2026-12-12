@@ -33,10 +33,10 @@ export function CurrencyOptions() {
     </optgroup>
   ));
 }
-export function Modal({title,children,close}:{title:string;children:React.ReactNode;close:()=>void}){
+export function Modal({title,children,close,className=""}:{title:string;children:React.ReactNode;close:()=>void;className?:string}){
   const ref=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const el=ref.current;el?.showModal();return()=>el?.close()},[]);
-  return <dialog ref={ref} aria-labelledby="rf-modal-title" className="dialog" onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}}}>
+  return <dialog ref={ref} aria-labelledby="rf-modal-title" className={"dialog "+className} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}}}>
     <div className="modal-head"><h2 id="rf-modal-title">{title}</h2><button type="button" className="icon-button" aria-label="關閉視窗" onClick={close}><X size={20}/></button></div>{children}</dialog>;
 }
 export function Source({trip,entry}:{trip:Trip;entry:Entry}){

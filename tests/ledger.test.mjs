@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTrip, applyAction, convert, summarize, FUND, inputMoney, equalShares, makeEntry } from "../lib/ledger.ts";
+import {inflateSync, crc32} from "node:zlib";
+import {longPng} from "../lib/long-png.ts";
+import { reportData, createTrip, applyAction, convert, summarize, FUND, inputMoney, equalShares, makeEntry } from "../lib/ledger.ts";
 
 const members=[{id:"a",name:"阿安"},{id:"b",name:"小白"},{id:"c",name:"小陳"}];
 const settings={title:"測試旅程",members,keeper:"a",currency:"TWD",target:"6000",start:"",end:""};
@@ -98,4 +100,71 @@ test("新幣別支援建帳、收款和分攤，金額精確到最小單位", ()
     assert.deepEqual(trip.entries[1].shares.map(s => s.amount), [251,250]);
     assert.equal(summarize(settle(trip)).cash, 0);
   }
+});
+
+test("報表依日期與同日登記順序列出公款，代墊和互付不更動公款", () => {
+  const original = createTrip(settings);
+  const trip = add(add(add(original,
+    {...deposit("deposit","a","100"), date:"2027-01-03"}),
+    expense("hotel", FUND, "60", ["a","b","c"], {date:"2027-01-03"})),
+    expense("car","c","100",["a","b"], {date:"2027-01-01",category:"租車"}));
+  const paid = settle(trip);
+  for (const e of paid.entries) if (e.kind === "transfer") e.date = "2027-01-04";
+  const input = structuredClone(paid);
+  const result = reportData(paid);
+  assert.deepEqual(result.expenses.map(e => e.id), ["car","hotel"]);
+  assert.deepEqual(result.categories, [["租車",100],["住宿",60]]);
+  assert.equal(result.stats.spent,160);
+  assert.equal(result.stats.advances,100);
+  assert.equal(result.stats.refunds,40);
+  assert.equal(result.flows.length,3);
+  assert.equal(result.flows.at(-1).balance,result.stats.cash);
+  assert.deepEqual(result.flows.map(f=>f.balance),[100,40,0]);
+  assert.deepEqual(result.transfers.map(e=>[e.from,e.to,e.amount]),[["b","c",40],["b","a",30]]);
+  assert.deepEqual(input,paid);
+});
+
+test("外幣匯出保留原幣與匯率，按已記帳的折合金額分類，不受首頁五筆限制", () => {
+  let trip=createTrip(settings);
+  assert.deepEqual(reportData(trip).flows,[]);
+  trip=add(trip,{...deposit("eur","a","120"),currency:"EUR",rate:"34"});
+  for (let i=0; i<8; i++) {
+    trip=add(trip,expense("lunch"+i,FUND,"100000",["a","b"],{currency:"VND",rate:"0.0012",category:"餐飲"}));
+  }
+  const r=reportData(trip);
+  assert.deepEqual(r.categories,[["餐飲",960]]);
+  assert.equal(r.flows[0].entry.original.rate,"34");
+  assert.equal(r.expenses.length,8);
+  assert.equal(r.flows.length,9);
+  assert.deepEqual(r.expenses[0].original,{currency:"VND",value:"100000",rate:"0.0012"});
+  assert.deepEqual(r.flows.map(f=>f.balance),[4080,3960,3840,3720,3600,3480,3360,3240,3120]);
+});
+
+test("長圖將分段像素合併成單張 PNG，檢查尺寸、校驗碼、每列內容和不完整輸入", async () => {
+  async function* pixels() {
+    yield new Uint8ClampedArray([12,34,56,255, 1,2,3,255]);
+    yield new Uint8ClampedArray([50,60,70,255, 11,22,33,255, 101,201,100,255, 40,50,60,255]);
+  }
+  const file = await longPng(2,3,pixels());
+  assert.equal(file.type,"image/png");
+  const png = Buffer.from(await file.arrayBuffer());
+  assert.equal(png.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+  const parts = {};
+  for(let i=8; i<png.length;) {
+    const length=png.readUInt32BE(i);
+    const kind=png.subarray(i+4,i+8).toString();
+    parts[kind]=png.subarray(i+8,i+8+length);
+    assert.equal(crc32(png.subarray(i+4,i+8+length)),png.readUInt32BE(i+8+length));
+    i+=length+12;
+  }
+  assert.deepEqual(Object.keys(parts),["IHDR","IDAT","IEND"]);
+  assert.equal(parts.IHDR.readUInt32BE(0),2);
+  assert.equal(parts.IHDR.readUInt32BE(4),3);
+  assert.deepEqual([...inflateSync(parts.IDAT)],[
+    0,12,34,56,255,1,2,3,255,
+    0,50,60,70,255,11,22,33,255,
+    0,101,201,100,255,40,50,60,255
+  ]);
+  await assert.rejects(longPng(2,4,pixels()), /內容不完整/);
+  await assert.rejects(longPng(3,3,pixels()), /列寬/);
 });

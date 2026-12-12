@@ -182,3 +182,27 @@ export function applyAction(trip:Trip,a:Action):Trip{
 }
 export function memberName(trip:Trip,id?:string){return id===FUND?"公款":trip.members.find(m=>m.id===id)?.name??"團員"}
 export function recent(entries:Entry[]){return entries.map((entry,index)=>({entry,index})).sort((a,b)=>b.entry.date.localeCompare(a.entry.date)||b.index-a.index).map(v=>v.entry)}
+
+/** Chronological rows for a whole-trip statement. Only fund movements change its running balance. */
+export function reportData(trip: Trip) {
+  const flows: {entry: Entry; change: number; balance: number}[] = [];
+  const expenses: Entry[] = [], transfers: Entry[] = [];
+  const totals = new Map<Category, number>();
+  let balance = 0;
+  for (const entry of recent(trip.entries).reverse()) {
+    if (entry.kind === "deposit" || entry.from === FUND) {
+      const change = entry.kind === "deposit" ? entry.amount : -entry.amount;
+      balance += change;
+      flows.push({entry, change, balance});
+    }
+    if (entry.kind === "expense") {
+      const category = entry.category ?? "其他";
+      totals.set(category, (totals.get(category) ?? 0) + entry.amount);
+      expenses.push(entry);
+    } else if (entry.kind === "transfer" && entry.from !== FUND) {
+      transfers.push(entry);
+    }
+  }
+  const categories = [...totals].sort((a, b) => b[1] - a[1]);
+  return {stats: summarize(trip), flows, expenses, transfers, categories};
+}

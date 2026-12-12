@@ -1,15 +1,16 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import { ArrowLeftRight, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Compass, Copy, Flag, HandCoins, LayoutDashboard, Link2, MapPinned, Menu, Pencil, Plus, ReceiptText, Settings2, Share2, Trash2, Wallet, X } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Compass, Copy, Flag, HandCoins, ImageDown, LayoutDashboard, Link2, MapPinned, Menu, Pencil, Plus, ReceiptText, Settings2, Share2, Trash2, Wallet, X } from "lucide-react";
 import {EXAMPLE} from "@/lib/example";
 import {CURRENCIES,FUND,applyAction,createTrip,inputMoney,memberName,money,summarize,today} from "@/lib/ledger";
 import type {Action,Book,Entry,Payment,TripInput} from "@/lib/ledger";
 import {Avatar,CategoryIcon,ErrorBox,Logo,Modal} from "@/components/roam/ui";
+import {ReportDialog} from "@/components/roam/report";
 import {DepositForm,ExpenseForm,TripForm} from "@/components/roam/forms";
 import {Entries,Funds,Overview,Settlements} from "@/components/roam/views";
 import type {TabName} from "@/components/roam/views";
 
-type DialogState={type:"create"|"settings"|"share"|"close-share"|"signin"|"select"}|{type:"deposit";person?:string;entry?:Entry}|{type:"expense";entry?:Entry}|{type:"detail"|"remove";entry:Entry}|{type:"payment";p:Payment}|{type:"join";token:string};
+type DialogState={type:"export"|"create"|"settings"|"share"|"close-share"|"signin"|"select"}|{type:"deposit";person?:string;entry?:Entry}|{type:"expense";entry?:Entry}|{type:"detail"|"remove";entry:Entry}|{type:"payment";p:Payment}|{type:"join";token:string};
 const NAV=[{id:"overview",label:"旅程總覽",short:"總覽",icon:LayoutDashboard},{id:"entries",label:"帳務明細",short:"明細",icon:ReceiptText},{id:"fund",label:"公款管理",short:"公款",icon:Wallet},{id:"settle",label:"旅程結算",short:"結算",icon:ArrowLeftRight}] as const;
 type Item={id:string;title:string};
 type Result={book?:Book|null;books?:Item[];token?:string;error?:string};
@@ -123,7 +124,7 @@ export default function Page(){
  function nav(t:typeof NAV[number]){const I=t.icon;return <button key={t.id} aria-current={tab===t.id?"page":undefined} className={tab===t.id?"active":""} onClick={()=>go(t.id)}><I size={20} strokeWidth={1.8}/><span>{t.label}</span></button>}
  const state=dialog;
  const signinUrl="/signin-with-chatgpt?return_to="+encodeURIComponent(state?.type==="join"?"/#join="+state.token:"/");
- const title=state?.type==="create"?"建立旅程":state?.type==="settings"?"旅程設定":state?.type==="expense"?(state.entry?"編輯支出":"新增支出"):state?.type==="deposit"?(state.entry?"編輯收款":"登記收款"):state?.type==="detail"?"紀錄詳情":state?.type==="remove"?"刪除這筆紀錄？":state?.type==="payment"?"登記結算付款":state?.type==="share"?"共用旅程帳本":state?.type==="close-share"?"停止帳本共編？":state?.type==="join"?"加入共用旅程":state?.type==="select"?"我的旅程":"登入旅帳";
+ const title=state?.type==="export"?"匯出帳務圖片":state?.type==="create"?"建立旅程":state?.type==="settings"?"旅程設定":state?.type==="expense"?(state.entry?"編輯支出":"新增支出"):state?.type==="deposit"?(state.entry?"編輯收款":"登記收款"):state?.type==="detail"?"紀錄詳情":state?.type==="remove"?"刪除這筆紀錄？":state?.type==="payment"?"登記結算付款":state?.type==="share"?"共用旅程帳本":state?.type==="close-share"?"停止帳本共編？":state?.type==="join"?"加入共用旅程":state?.type==="select"?"我的旅程":"登入旅帳";
  return <div className="app-shell">
   {drawer&&<button aria-label="關閉導覽" className="drawer-backdrop" onClick={()=>setDrawer(false)}/>}
   <aside className={"sidebar "+(drawer?"open":"")}><div className="brand-row"><Logo/><button className="icon-button mobile-only" aria-label="關閉選單" onClick={()=>setDrawer(false)}><X size={20}/></button></div>
@@ -134,7 +135,9 @@ export default function Page(){
   </aside>
   <div className="content-area"><header className="topbar"><div className="mobile-brand"><button className="icon-button" aria-label="開啟選單" onClick={()=>setDrawer(true)}><Menu size={22}/></button><Logo/></div>
    <div className="breadcrumb"><Compass size={17}/><button onClick={()=>modal({type:"select"})}>我的旅程</button><ChevronRight size={14}/><b>{NAV.find(n=>n.id===tab)?.label}</b></div>
-   <div className="header-actions"><button className="btn secondary header-deposit" onClick={()=>modal({type:"deposit"})}><HandCoins size={17}/>登記收款</button><button className="btn primary" onClick={()=>modal({type:"expense"})}><Plus size={18}/>新增支出</button></div>
+   <div className="header-actions">
+    <button type="button" className="btn secondary header-export" aria-label="匯出圖片" disabled={auth==="loading"} onClick={()=>modal({type:"export"})}><ImageDown size={17}/><span>匯出<span className="export-suffix">圖片</span></span></button>
+    <button className="btn secondary header-deposit" onClick={()=>modal({type:"deposit"})}><HandCoins size={17}/>登記收款</button><button className="btn primary" onClick={()=>modal({type:"expense"})}><Plus size={18}/>新增支出</button></div>
   </header><main className="main" id="main-content">
    {pageError&&<div className="page-error" role="status">{pageError}<button className="text-button" onClick={()=>loadBooks()}>重新連線</button></div>}
    {tab==="overview"&&<Overview book={book} stats={stats} preferredCurrency={preferredCurrency} chooseCurrency={chooseExpenseCurrency} go={go} showEntry={entry=>modal({type:"detail",entry})} deposit={()=>modal({type:"deposit"})}/>}
@@ -145,7 +148,8 @@ export default function Page(){
   </main></div>
   <nav aria-label="行動版帳本導覽" className="bottom-nav">{NAV.map(n=><button key={n.id} aria-current={tab===n.id?"page":undefined} className={tab===n.id?"active":""} onClick={()=>go(n.id)}><n.icon size={20}/><span>{n.short}</span></button>)}</nav>
   {toast&&<div className="toast" role="status"><CheckCircle2 size={17}/>{toast}</div>}
-  {state&&<Modal key={state.type} title={title} close={()=>modal(null)}>
+  {state&&<Modal key={state.type} title={title} close={()=>modal(null)} className={state.type==="export"?"report-dialog":""}>
+   {state.type==="export"&&<ReportDialog book={book}/>}
    {(state.type==="create"||state.type==="settings")&&<TripForm trip={state.type==="settings"?trip:undefined} submit={saveTrip} busy={busy} error={error} close={()=>modal(null)}/>}
    {state.type==="expense"&&<ExpenseForm trip={trip} preferredCurrency={preferredCurrency} entry={state.entry} busy={busy} error={error} close={()=>modal(null)} submit={entry=>mutate({type:"entry",entry,edit:!!state.entry})}/>}
    {state.type==="deposit"&&<DepositForm trip={trip} entry={state.entry} person={state.person} busy={busy} error={error} close={()=>modal(null)} submit={entry=>mutate({type:"entry",entry,edit:!!state.entry})}/>}
