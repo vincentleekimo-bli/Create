@@ -1,17 +1,23 @@
 "use client";
 import {useState} from "react";
-import { ArrowLeftRight, Banknote, CalendarDays, Check, CheckCheck, CircleDollarSign, Flag, HandCoins, Landmark, ListChecks, NotebookTabs, Plus, ReceiptText, Search, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, Banknote, CalendarDays, Check, CheckCheck, ChevronDown, CircleDollarSign, Flag, HandCoins, Landmark, ListChecks, NotebookTabs, Plus, ReceiptText, Search, Users, Wallet } from "lucide-react";
 import {CURRENCIES,FUND,memberName,money,numbers,recent,summarize} from "@/lib/ledger";
 import type {Book,Entry,Payment,Trip} from "@/lib/ledger";
-import {Avatar,EntryList,dateRange} from "./ui";
+import {Avatar,CurrencyOptions,EntryList,dateRange} from "./ui";
 export type TabName="overview"|"entries"|"fund"|"settle";
 type Stats=ReturnType<typeof summarize>;
-export function Hero({book}:{book:Book}){
+type CurrencyPreference = {preferredCurrency: string; chooseCurrency: (currency: string) => void};
+export function Hero({book, preferredCurrency, chooseCurrency}:{book:Book} & CurrencyPreference){
  const t=book.trip;
  return <section className="hero" aria-label="目前旅程"><img src="/alpine-lake.webp" className="cover" alt=""/><div className="cover-shade"/>
   <div className="hero-content"><span className="trip-badge"><Flag size={13}/>{book.id==="demo"?"示範旅程":"旅行帳本"}</span>
-  <h1>{t.title}</h1><div className="hero-meta"><span><CalendarDays size={16}/>{dateRange(t)}</span><span><Users size={17}/>{t.members.length} 位團員</span></div></div>
-  <span className="currency-stamp"><CircleDollarSign size={15}/>{t.currency} 結算</span></section>;
+  <h1>{t.title}</h1><div className="hero-meta"><span><CalendarDays size={16}/>{dateRange(t)}</span><span><Users size={17}/>{t.members.length} 位團員</span><span><CircleDollarSign size={16}/>{t.currency} 結算</span></div></div>
+  <label className="currency-stamp">
+    <span>預設支出幣別</span><strong>{preferredCurrency}</strong><ChevronDown size={15}/>
+    <select aria-label="預設支出幣別" value={preferredCurrency} onChange={e => chooseCurrency(e.target.value)}>
+      <CurrencyOptions/>
+    </select>
+  </label></section>;
 }
 export function StatCards({trip,stats}:{trip:Trip;stats:Stats}){
  const currency=trip.currency,expenseCount=trip.entries.filter(e=>e.kind==="expense").length;
@@ -34,9 +40,9 @@ function PersonProgress({trip,person,index}:{trip:Trip;person:Stats["people"][nu
  const done=trip.target>0&&person.paidIn>=trip.target;
  return <div className="fund-person"><Avatar name={person.name} index={index}/><strong>{person.name}</strong><span className={"pay-state "+(done?"done":person.paidIn?"partial":"unpaid")}>{done&&<Check size={12}/>} {done?"已繳齊":person.paidIn?"已收款":"未繳款"}</span></div>;
 }
-export function Overview({book,stats,go,showEntry,deposit}:{book:Book;stats:Stats;go:(t:TabName)=>void;showEntry:(e:Entry)=>void;deposit:()=>void}){
+export function Overview({book,stats,go,showEntry,deposit,preferredCurrency,chooseCurrency}:{book:Book;stats:Stats;go:(t:TabName)=>void;showEntry:(e:Entry)=>void;deposit:()=>void} & CurrencyPreference){
  const trip=book.trip;
- return <><Hero book={book}/><StatCards trip={trip} stats={stats}/><div className="overview-grid">
+ return <><Hero book={book} preferredCurrency={preferredCurrency} chooseCurrency={chooseCurrency}/><StatCards trip={trip} stats={stats}/><div className="overview-grid">
   <section className="panel records-preview"><div className="panel-head"><h2><NotebookTabs size={20}/>最近紀錄</h2><button className="text-button" onClick={()=>go("entries")}>查看全部</button></div>
   <EntryList trip={trip} entries={recent(trip.entries).slice(0,5)} select={showEntry}/></section>
   <section className="panel fund-preview"><div className="panel-head"><h2><Landmark size={20}/>公款收款進度</h2><button className="text-button" onClick={()=>go("fund")}>明細</button></div>

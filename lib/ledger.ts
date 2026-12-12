@@ -4,6 +4,16 @@ export const CURRENCIES: Record<string,{label:string;digits:number;symbol:string
   JPY:{label:"日圓",digits:0,symbol:"¥"}, CNY:{label:"人民幣",digits:2,symbol:"CN¥"},
   THB:{label:"泰銖",digits:2,symbol:"฿"}, SGD:{label:"新加坡元",digits:2,symbol:"S$"},
   GBP:{label:"英鎊",digits:2,symbol:"£"}, KRW:{label:"韓元",digits:0,symbol:"₩"},
+  HKD:{label:"港幣",digits:2,symbol:"HK$"}, MOP:{label:"澳門幣",digits:2,symbol:"MOP$"},
+  INR:{label:"印度盧比",digits:2,symbol:"₹"}, IDR:{label:"印尼盾",digits:2,symbol:"Rp"},
+  MYR:{label:"馬來西亞令吉",digits:2,symbol:"RM"}, PHP:{label:"菲律賓披索",digits:2,symbol:"₱"},
+  AED:{label:"阿聯酋迪拉姆",digits:2,symbol:"AED"}, QAR:{label:"卡達里亞爾",digits:2,symbol:"QAR"},
+  SAR:{label:"沙烏地里亞爾",digits:2,symbol:"SAR"}, AUD:{label:"澳幣",digits:2,symbol:"A$"},
+  CAD:{label:"加幣",digits:2,symbol:"CA$"}, NZD:{label:"紐西蘭幣",digits:2,symbol:"NZ$"},
+  CHF:{label:"瑞士法郎",digits:2,symbol:"CHF"}, SEK:{label:"瑞典克朗",digits:2,symbol:"SEK"},
+  NOK:{label:"挪威克朗",digits:2,symbol:"NOK"}, DKK:{label:"丹麥克朗",digits:2,symbol:"DKK"},
+  CZK:{label:"捷克克朗",digits:2,symbol:"Kč"}, HUF:{label:"匈牙利福林",digits:2,symbol:"Ft"},
+  PLN:{label:"波蘭茲羅提",digits:2,symbol:"zł"}, TRY:{label:"土耳其里拉",digits:2,symbol:"₺"},
 };
 export const CATEGORIES = ["住宿","租車","餐飲","交通","門票","購物","其他"] as const;
 export type Category = typeof CATEGORIES[number];
@@ -101,22 +111,22 @@ export function makeEntry(trip:Trip,p:EntryInput):Entry{
   const kind=p.kind;
   if(!["expense","deposit","transfer"].includes(kind)) fail("請選擇紀錄類別。");
   if(!members.includes(p.from) && !(p.from===FUND && kind!=="deposit"))fail("請選擇有效付款人。");
-  if(kind!=="expense" && p.currency!==trip.currency)fail("收款與結算請使用旅程的結算幣別。");
+  if(kind==="transfer" && p.currency!==trip.currency)fail("結算付款請使用旅程的結算幣別。");
   const amount=convert(p.amount,p.currency,p.rate,trip.currency);
   const base={id:p.id,kind,from:p.from,date,amount,note};
-  if(kind==="deposit")return {...base,title:"預收公款",to:FUND};
   if(kind==="transfer"){
     if(!p.to||!members.includes(p.to)||p.to===p.from)fail("付款與收款對象需要不同。");
     return {...base,title:p.from===FUND?"公款撥還":"團員結算",to:p.to};
   }
+  const original = { currency: p.currency, value: p.amount, rate: p.currency === trip.currency ? "1" : p.rate };
+  if(kind==="deposit")return {...base,title:"預收公款",to:FUND,original};
   if(!CATEGORIES.includes(p.category as Category))fail("請選擇支出分類。");
   if(!Array.isArray(p.people)||!p.people.length||new Set(p.people).size!==p.people.length||p.people.some(id=>!members.includes(id)))fail("請至少選擇一位有效的分攤團員。");
   const ids=members.filter(id=>p.people!.includes(id));
   if(p.mode!=="custom" && p.mode!=="equal")fail("請選擇分攤方式。");
   const shares=p.mode==="custom"?ids.map(id=>({id,amount:parseMoney(p.custom?.[id]??"",trip.currency,true)})):equalShares(amount,ids);
   if(shares.reduce((s,x)=>s+x.amount,0)!==amount)fail("自訂分攤金額的合計必須等於這筆支出。");
-  return {...base,title:short(p.title,80,"支出名稱",true),category:p.category as Category,shares,mode:p.mode,
-    original:{currency:p.currency,value:p.amount,rate:p.currency===trip.currency?"1":p.rate}};
+  return {...base,title:short(p.title,80,"支出名稱",true),category:p.category as Category,shares,mode:p.mode,original};
 }
 export function summarize(trip:Trip) {
   const people:Account[]=trip.members.map(m=>({...m,paidIn:0,advanced:0,owed:0,net:0}));

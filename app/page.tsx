@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import { ArrowLeftRight, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Compass, Copy, Flag, HandCoins, LayoutDashboard, Link2, MapPinned, Menu, Pencil, Plus, ReceiptText, Settings2, Share2, Trash2, Wallet, X } from "lucide-react";
 import {EXAMPLE} from "@/lib/example";
-import {FUND,applyAction,createTrip,inputMoney,memberName,money,summarize,today} from "@/lib/ledger";
+import {CURRENCIES,FUND,applyAction,createTrip,inputMoney,memberName,money,summarize,today} from "@/lib/ledger";
 import type {Action,Book,Entry,Payment,TripInput} from "@/lib/ledger";
 import {Avatar,CategoryIcon,ErrorBox,Logo,Modal} from "@/components/roam/ui";
 import {DepositForm,ExpenseForm,TripForm} from "@/components/roam/forms";
@@ -29,6 +29,16 @@ export default function Page(){
  const current=useRef(book),lock=useRef(false),version=useRef(1),creation=useRef(""),lastOp=useRef({key:"",id:""}),viewId=useRef(0);
  const dialogLive=useRef<DialogState|null>(null);
  const trip=book.trip,stats=summarize(trip),demo=book.id==="demo",cur=trip.currency;
+ const [preferredCurrency, setPreferredCurrency] = useState(cur);
+ useEffect(() => {
+   const saved = readLocal("rf-expense-currency-" + book.id, true);
+   setPreferredCurrency(saved && Object.hasOwn(CURRENCIES, saved) ? saved : cur);
+ }, [book.id, cur]);
+ function chooseExpenseCurrency(code: string) {
+   setPreferredCurrency(code);
+   writeLocal("rf-expense-currency-" + book.id, code, true);
+   setToast("這趟旅程預設用 " + code + " 記支出，以 " + cur + " 結算");
+ }
  function adopt(b:Book,remember=true){
   current.current=b;setBook(b);if(remember)writeLocal("rf-selected",b.id,true);
   if(b.id!=="demo")setBooks(list=>[{id:b.id,title:b.trip.title},...list.filter(v=>v.id!==b.id)]);
@@ -127,7 +137,7 @@ export default function Page(){
    <div className="header-actions"><button className="btn secondary header-deposit" onClick={()=>modal({type:"deposit"})}><HandCoins size={17}/>登記收款</button><button className="btn primary" onClick={()=>modal({type:"expense"})}><Plus size={18}/>新增支出</button></div>
   </header><main className="main" id="main-content">
    {pageError&&<div className="page-error" role="status">{pageError}<button className="text-button" onClick={()=>loadBooks()}>重新連線</button></div>}
-   {tab==="overview"&&<Overview book={book} stats={stats} go={go} showEntry={entry=>modal({type:"detail",entry})} deposit={()=>modal({type:"deposit"})}/>}
+   {tab==="overview"&&<Overview book={book} stats={stats} preferredCurrency={preferredCurrency} chooseCurrency={chooseExpenseCurrency} go={go} showEntry={entry=>modal({type:"detail",entry})} deposit={()=>modal({type:"deposit"})}/>}
    {tab==="entries"&&<Entries key={book.id} trip={trip} showEntry={entry=>modal({type:"detail",entry})}/>}
    {tab==="fund"&&<Funds trip={trip} stats={stats} deposit={person=>modal({type:"deposit",person})} settings={book.owner?()=>modal({type:"settings"}):undefined} showEntry={entry=>modal({type:"detail",entry})}/>}
    {tab==="settle"&&<Settlements trip={trip} stats={stats} record={p=>modal({type:"payment",p})}/>}
@@ -137,7 +147,7 @@ export default function Page(){
   {toast&&<div className="toast" role="status"><CheckCircle2 size={17}/>{toast}</div>}
   {state&&<Modal key={state.type} title={title} close={()=>modal(null)}>
    {(state.type==="create"||state.type==="settings")&&<TripForm trip={state.type==="settings"?trip:undefined} submit={saveTrip} busy={busy} error={error} close={()=>modal(null)}/>}
-   {state.type==="expense"&&<ExpenseForm trip={trip} entry={state.entry} busy={busy} error={error} close={()=>modal(null)} submit={entry=>mutate({type:"entry",entry,edit:!!state.entry})}/>}
+   {state.type==="expense"&&<ExpenseForm trip={trip} preferredCurrency={preferredCurrency} entry={state.entry} busy={busy} error={error} close={()=>modal(null)} submit={entry=>mutate({type:"entry",entry,edit:!!state.entry})}/>}
    {state.type==="deposit"&&<DepositForm trip={trip} entry={state.entry} person={state.person} busy={busy} error={error} close={()=>modal(null)} submit={entry=>mutate({type:"entry",entry,edit:!!state.entry})}/>}
    {state.type==="detail"&&<div className="form-body"><div className="detail-summary"><CategoryIcon entry={state.entry}/><div><strong>{state.entry.title}</strong><span>{state.entry.date}</span></div><b>{money(state.entry.amount,cur)}</b></div>
     <dl className="key-values"><div><dt>{state.entry.kind==="deposit"?"繳款團員":"付款來源"}</dt><dd>{memberName(trip,state.entry.from)}</dd></div>

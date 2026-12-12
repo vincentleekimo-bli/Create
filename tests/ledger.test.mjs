@@ -52,3 +52,50 @@ test("多種團員組合與不同幣別在結算後收支歸零",()=>{
   const s=summarize(settle(t));assert.equal(s.cash,0);assert.ok(s.people.every(x=>x.net===0));
  }}
 });
+
+test("外幣公款、代墊與支出按各自匯率入帳，編輯不會換算兩次", () => {
+  const inr = {...deposit("inr", "a", "1000.50"), currency:"INR", rate:"0.4"};
+  let trip = add(createTrip(settings), inr);
+  trip = add(trip, {...deposit("usd", "b", "10"), currency:"USD", rate:"32"});
+  trip = add(trip, expense("lunch", FUND, "50000", ["a", "b"], {currency:"IDR", rate:"0.002"}));
+  trip = add(trip, expense("cab", "c", "5", ["b","c"], {currency:"EUR", rate:"34"}));
+  const stats = summarize(trip);
+  assert.equal(stats.deposits, 720);
+  assert.equal(stats.cash, 620);
+  assert.equal(stats.spent, 270);
+  assert.equal(stats.advances, 170);
+  assert.deepEqual(trip.entries[0].original, {currency:"INR", value:"1000.50", rate:"0.4"});
+  const edited = applyAction(trip, {type:"entry", edit:true, entry:{...inr, note:"已核對"}});
+  assert.equal(summarize(edited).cash, 620);
+  assert.equal(edited.entries[1].original.rate, "32");
+  const done = summarize(settle(edited));
+  assert.equal(done.cash, 0);
+  assert.ok(done.people.every(person => person.net === 0));
+});
+
+test("舊版公款、錯誤匯率與跨幣別結算", () => {
+  const old = createTrip(settings);
+  old.entries.push({id:"original", kind:"deposit", date:"2026-12-01", title:"預收公款",
+    amount:600, from:"a", to:FUND, note:""});
+  const next = add(old, {...deposit("new", "b", "11.25"), currency:"CHF", rate:"40"});
+  assert.equal(summarize(next).cash, 1050);
+  assert.equal(next.entries[0].original, undefined);
+  for (const rate of ["", "0", "-1", "1.000000001"]) {
+    assert.throws(() => add(old, {...deposit("invalid", "c", "50"), currency:"EUR", rate}));
+  }
+  assert.throws(() => add(old, {...deposit("invalid", "c", "50"), currency:"XXX", rate:"1"}));
+  assert.throws(() => add(old, {...payment(summarize(old).payments[0],"invalid","TWD"),currency:"EUR"}));
+});
+
+test("新幣別支援建帳、收款和分攤，金額精確到最小單位", () => {
+  const codes = ["HKD","MOP","INR","IDR","MYR","PHP","AED","QAR","SAR","AUD",
+    "CAD","NZD","CHF","SEK","NOK","DKK","CZK","HUF","PLN","TRY"];
+  for (const currency of codes) {
+    let trip = createTrip({...settings, currency, target:"15.01"});
+    trip = add(trip, {...deposit("cash","a","15.01"), currency});
+    trip = add(trip, expense("tickets",FUND,"5.01",["a","b"],{currency}));
+    assert.equal(summarize(trip).cash, 1000);
+    assert.deepEqual(trip.entries[1].shares.map(s => s.amount), [251,250]);
+    assert.equal(summarize(settle(trip)).cash, 0);
+  }
+});
