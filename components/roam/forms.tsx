@@ -4,6 +4,7 @@ import { Check, Landmark, Plus, Trash2, UserRound, X } from "lucide-react";
 import { CATEGORIES,FUND,convert,equalShares,inputMoney,money,today } from "@/lib/ledger";
 import type { Entry,EntryInput,Trip,TripInput } from "@/lib/ledger";
 import { Avatar, CurrencyOptions, ErrorBox } from "./ui";
+import { DestinationField, useDestination } from "./destination";
 type Shared={busy:boolean;error:string;close:()=>void};
 
 function useTransactionAmount(base: string, entry?: Entry, preferred = base) {
@@ -53,13 +54,16 @@ function AmountFields({value, kind}: {
 
 export function TripForm({trip,submit,busy,error,close,remove}:Shared & {trip?:Trip;submit:(s:TripInput)=>void;remove?:()=>void}){
  const [title,setTitle]=useState(trip?.title??"");
+ const [destination, setDestination] = useState(trip?.destination ?? "");
+ const results = useDestination(destination, trip, true);
  const [members,setMembers]=useState(()=>trip?.members.map(m=>({...m}))??[{id:crypto.randomUUID(),name:"我"},{id:crypto.randomUUID(),name:""}]);
  const [keeper,setKeeper]=useState(trip?.keeper??members[0].id);
  const [currency,setCurrency]=useState(trip?.currency??"TWD"),[target,setTarget]=useState(trip?inputMoney(trip.target,trip.currency):"");
  const [start,setStart]=useState(trip?.start??""),[end,setEnd]=useState(trip?.end??"");
  const recorded = new Set(trip?.entries.flatMap(e=>[e.from,e.to,...(e.shares??[]).map(s=>s.id)]));
- return <form onSubmit={e=>{e.preventDefault();submit({title,members:members.filter(m=>m.name.trim()),keeper,currency,target,start,end})}} className="form-body">
+ return <form onSubmit={e=>{e.preventDefault();submit({title,destination,cover:results.photo,members:members.filter(m=>m.name.trim()),keeper,currency,target,start,end})}} className="form-body">
   <label>旅程名稱<input required autoFocus maxLength={60} value={title} onChange={e=>setTitle(e.target.value)} placeholder="例如：德國家庭自駕"/></label>
+  <DestinationField value={destination} change={setDestination} results={results}/>
   <div className="form-grid"><label>出發日期<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>結束日期<input type="date" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></label></div>
   <div className="form-grid"><label>結算幣別<select value={currency} disabled={Boolean(trip?.entries.length)} onChange={e=>setCurrency(e.target.value)}><CurrencyOptions/></select></label>
   <label>每人預收目標（{currency}）<input inputMode="decimal" value={target} onChange={e=>setTarget(e.target.value)} placeholder="選填，例如 6000"/></label></div>

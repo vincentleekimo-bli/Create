@@ -4,14 +4,21 @@ import { ArrowLeftRight, Banknote, BookOpen, CalendarDays, Check, CheckCheck, Ch
 import {CURRENCIES,FUND,memberName,money,numbers,recent,summarize} from "@/lib/ledger";
 import type {Book,Entry,Payment,Trip} from "@/lib/ledger";
 import {Avatar,CurrencyOptions,EntryList,dateRange} from "./ui";
+import {Credit, useDestination} from "./destination";
 export type TabName="overview"|"entries"|"fund"|"settle";
 type Stats=ReturnType<typeof summarize>;
 type HeroActions = {preferredCurrency: string; chooseCurrency: (currency: string) => void; manage: () => void};
 export function Hero({book, preferredCurrency, chooseCurrency,manage}:{book:Book} & HeroActions){
  const t=book.trip;
- return <section className="hero" aria-label="目前旅程"><img src="/alpine-lake.webp" className="cover" alt=""/><div className="cover-shade"/>
-  <div className="hero-content"><span className="trip-badge"><Flag size={13}/>{book.id==="demo"?"示範旅程":"旅行帳本"}</span>
-  <h1>{t.title}</h1><div className="hero-meta"><span><CalendarDays size={16}/>{dateRange(t)}</span><span><Users size={17}/>{t.members.length} 位團員</span><span><CircleDollarSign size={16}/>{t.currency} 結算</span></div></div>
+ const {photo, skip, loading} = useDestination(t.destination ?? "", t);
+ return <section className="hero" aria-label="目前旅程">
+  <img src="/alpine-lake.webp" className="cover" alt=""/>
+  {photo && <img key={photo.src} src={photo.src} referrerPolicy="no-referrer" className="cover place-cover" alt="" onError={skip}/>}
+  <div className="cover-shade"/>
+  <div className="hero-content"><span className="trip-badge"><Flag size={13}/>{book.id==="demo"?"示範旅程":"旅行帳本"}{t.destination && " · " + t.destination}
+    {t.destination && !photo && !loading && " · 預設封面"}</span>
+  <h1>{t.title}</h1><div className="hero-meta"><span><CalendarDays size={16}/>{dateRange(t)}</span><span><Users size={17}/>{t.members.length} 位團員</span><span><CircleDollarSign size={16}/>{t.currency} 結算</span>
+  {photo && <Credit photo={photo}/>}</div></div>
   <button className="manage-trips-button" onClick={manage}><BookOpen size={16}/>管理旅程</button>
   <label className="currency-stamp">
     <span>預設支出幣別</span><strong>{preferredCurrency}</strong><ChevronDown size={15}/>

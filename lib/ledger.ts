@@ -1,3 +1,5 @@
+import { readPhoto, type CoverPhoto } from "./cover.ts";
+
 export const CURRENCIES: Record<string,{label:string;digits:number;symbol:string}> = {
   TWD:{label:"新台幣",digits:0,symbol:"NT$"}, EUR:{label:"歐元",digits:2,symbol:"€"},
   USD:{label:"美元",digits:2,symbol:"US$"}, VND:{label:"越南盾",digits:0,symbol:"₫"},
@@ -26,7 +28,8 @@ export type Entry = {
   from:string; to?:string; category?:Category; shares?:Allocation[]; mode?:"equal"|"custom";
   original?:{currency:string; value:string; rate:string}; note:string;
 };
-export type Trip = {
+type TripCover = {destination?:string; cover?:CoverPhoto};
+export type Trip = TripCover & {
   title:string; currency:string; keeper:string; members:Member[]; target:number;
   start:string; end:string; entries:Entry[];
 };
@@ -35,7 +38,7 @@ export type TripItem = Pick<Book, "id" | "owner" | "version"> & Pick<Trip, "titl
 export function tripItem({id, owner, version, trip}: Book): TripItem {
   return {id, owner, version, title: trip.title, start: trip.start, end: trip.end, count: trip.entries.length};
 }
-export type TripInput = {title:string;currency:string;keeper:string;members:Member[];target:string;start:string;end:string};
+export type TripInput = TripCover & {title:string;currency:string;keeper:string;members:Member[];target:string;start:string;end:string};
 export type EntryInput = {id:string; kind:Entry["kind"]; title:string; amount:string; currency:string;rate:string;
   date:string;from:string;to?:string;category?:string;people?:string[];mode?:"equal"|"custom";custom?:Record<string,string>;note?:string};
 export type Action = {type:"entry";entry:EntryInput;edit:boolean}|{type:"remove";id:string}|{type:"settings";settings:TripInput};
@@ -102,7 +105,10 @@ export function createTrip(p:TripInput):Trip {
   });
   if(new Set(members.map(m=>m.name.toLowerCase())).size!==members.length||new Set(members.map(m=>m.id)).size!==members.length)fail("團員姓名或代號重複，請用暱稱區分。");
   if(!members.some(m=>m.id===p.keeper))fail("請指定公款保管人。");
-  return {title,currency:p.currency,keeper:p.keeper,members,target:parseMoney(p.target||"0",p.currency,true),start,end,entries:[]};
+  const destination=short(p.destination??"",80,"目的地");
+  const cover=destination ? readPhoto(p.cover) : undefined;
+  return {title,currency:p.currency,keeper:p.keeper,members,target:parseMoney(p.target||"0",p.currency,true),start,end,entries:[],
+    ...(destination ? {destination,cover} : {})};
 }
 export function equalShares(amount:number, ids:string[]):Allocation[]{
   const each=Math.floor(amount/ids.length), extra=amount%ids.length;
@@ -167,6 +173,11 @@ export function applyAction(trip:Trip,a:Action):Trip{
   if(!a||typeof a!=="object")fail("更新內容有誤。");
   if(a.type==="settings"){
     const settings=createTrip(a.settings);
+    // Older clients omit destination. Only an explicit empty value clears an existing cover.
+    if(a.settings.destination===undefined && trip.destination)settings.destination=trip.destination;
+    if(settings.destination && settings.destination===trip.destination && !settings.cover){
+      settings.cover=trip.cover;
+    }
     if(trip.entries.length && trip.currency!==settings.currency)fail("已有紀錄的旅程須沿用原結算幣別。");
     const ids=new Set(settings.members.map(m=>m.id));
     if(trip.entries.some(e=>[e.from,e.to,...(e.shares??[]).map(s=>s.id)].some(id=>id&&id!==FUND&&!ids.has(id))))fail("已有帳務紀錄的團員需要保留，可以修改姓名。");

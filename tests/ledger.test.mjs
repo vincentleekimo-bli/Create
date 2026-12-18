@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {inflateSync, crc32} from "node:zlib";
 import {longPng} from "../lib/long-png.ts";
+import {readPhoto, searchPhotos} from "../lib/cover.ts";
 import { reportData, createTrip, applyAction, convert, summarize, FUND, inputMoney, equalShares, makeEntry } from "../lib/ledger.ts";
 
 const members=[{id:"a",name:"阿安"},{id:"b",name:"小白"},{id:"c",name:"小陳"}];
@@ -242,4 +243,82 @@ test("從旅程清單刪除指定旅程時核對建立者及版本，連同共�
   } finally {
     sql.close();
   }
+});
+
+const examplePhoto={
+  file:"City view.jpg", src:"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/City_view.jpg/1280px-City_view.jpg",
+  author:"Camera",license:"CC BY-SA 4.0",terms:"https://creativecommons.org/licenses/by-sa/4.0/"
+};
+
+test("設定、更換、清除封面與舊版設定相容，帳務保持不變",()=>{
+  const trip=add(createTrip(settings),deposit("pay","a","1000"));
+  assert.equal(trip.destination,undefined);
+  const change=(t,patch)=>applyAction(t,{type:"settings",settings:{...settings,...patch}});
+  const picked=change(trip,{destination:" 台北 ",cover:examplePhoto});
+  assert.equal(picked.destination,"台北");
+  assert.deepEqual(JSON.parse(JSON.stringify(picked)).cover,examplePhoto);
+  const renamed=change(picked,{title:"新名稱"});
+  assert.deepEqual(renamed.cover,examplePhoto);
+  assert.equal(renamed.destination,"台北");
+  assert.deepEqual(change(renamed,{destination:"台北"}).cover,examplePhoto);
+  const another=change(renamed,{destination:"京都"});
+  assert.equal(another.cover,undefined);
+  const cleared=change(picked,{destination:"",cover:examplePhoto});
+  assert.deepEqual(cleared,trip);
+  assert.deepEqual(summarize(another),summarize(trip));
+  assert.throws(()=>createTrip({...settings,destination:"長".repeat(81)}));
+});
+
+test("封面只允許 Wikimedia 圖片和明確授權，不保留額外欄位",()=>{
+  assert.deepEqual(readPhoto({...examplePhoto,extra:"ignored"}),examplePhoto);
+  for(const patch of [
+    {src:"https://thumb.wikimedia.org.test/a.jpg"},{src:examplePhoto.src+"?ref=example"},
+    {terms:"javascript:alert(1)"},{author:"<script>"},{license:"All rights reserved"},{file:"Seal.svg"}
+  ]){
+    assert.equal(createTrip({...settings,destination:"台北",cover:{...examplePhoto,...patch}}).cover,undefined);
+  }
+});
+
+test("跳過同名非地點，先取全景照片，移除標記、直幅、地圖與未授權檔案",async t=>{
+  const claim=value=>[{rank:"normal",mainsnak:{datavalue:{value}}}];
+  const files=["View.jpg","City view.jpg","Tall.jpg","Other.jpg"];
+  const pages=files.map((file,index)=>({title:"File:"+file,imageinfo:[{
+    width:index===2?750:1280,height:780,mime:"image/jpeg",
+    thumburl:examplePhoto.src.replaceAll("City_view",file.slice(0,-4).replace(" ","_"))+"?utm_source=source",
+    extmetadata:{Artist:{value:"<a href='/user'>Camera</a>"},LicenseShortName:{value:index===3?"Unknown":examplePhoto.license},
+      LicenseUrl:{value:examplePhoto.terms}}
+  }]}));
+  const responses=[
+    {search:[{id:"Q1",label:"東京塔"},{id:"Q2",label:"東京鐵塔",match:{text:"東京塔"}}]},
+    {entities:{Q1:{claims:{P18:claim("Movie.jpg")}}}},
+    {entities:{Q2:{claims:{
+      P625:claim({latitude:35.6,longitude:139.7}),P4291:claim(files[1]),P948:claim("Town map.jpg"),
+      P5252:claim(files[2]),P18:claim(files[0]),P3451:claim(files[3])
+    }}}},
+    {query:{pages}}
+  ];
+  const signal=new AbortController().signal;
+  const urls=[];
+  t.mock.method(globalThis,"fetch",async (url,init)=>{
+    assert.equal(init.credentials,"omit");
+    assert.equal(init.referrerPolicy,"no-referrer");
+    assert.equal(init.signal,signal);
+    urls.push(new URL(url));
+    return Response.json(responses.shift());
+  });
+  const photos=await searchPhotos("東京塔",signal);
+  assert.deepEqual(photos.map(p=>p.file),[files[1],files[0]]);
+  assert.deepEqual(photos[0],examplePhoto);
+  assert.equal(urls[0].searchParams.get("search"),"東京塔");
+  assert.equal(urls[3].hostname,"commons.wikimedia.org");
+  assert.ok(!urls[3].searchParams.get("titles").includes("map"));
+});
+
+test("空白目的地不連網，沒有精確配對時不採用名稱相近的地點",async t=>{
+  const fetcher=t.mock.method(globalThis,"fetch",async()=>Response.json({search:[{id:"Q1",label:"Yorkshire"}]}));
+  const {signal}=new AbortController();
+  assert.deepEqual(await searchPhotos(" ",signal),[]);
+  assert.equal(fetcher.mock.callCount(),0);
+  assert.deepEqual(await searchPhotos("York",signal),[]);
+  assert.equal(fetcher.mock.callCount(),1);
 });
